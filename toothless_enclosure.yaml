@@ -1,0 +1,210 @@
+# ============================================================
+#  Toothless Enclosure — Home Assistant Package
+#  File: config/packages/toothless_enclosure.yaml
+#
+#  INSTALL: Add to configuration.yaml:
+#    homeassistant:
+#      packages:
+#        toothless: !include packages/toothless_enclosure.yaml
+# ============================================================
+
+# ══════════════════════════════════════════════════════════
+#  INPUT BOOLEANS — Master switches & modes
+# ══════════════════════════════════════════════════════════
+input_boolean:
+  toothless_automation_enabled:
+    name: "Toothless Automation Enabled"
+    icon: mdi:auto-fix
+
+  toothless_manual_override:
+    name: "Toothless Manual Override"
+    icon: mdi:hand-back-right
+
+  toothless_notifications_enabled:
+    name: "Toothless Notifications Enabled"
+    icon: mdi:bell
+
+# ══════════════════════════════════════════════════════════
+#  INPUT NUMBERS — Adjustable temperature thresholds
+#  All values in °C for internal logic
+#  (°F equivalents shown in comments)
+# ══════════════════════════════════════════════════════════
+input_number:
+  # Basking zone targets
+  toothless_basking_target_c:
+    name: "Basking Target Temp (°C)"
+    min: 32        # 90°F
+    max: 46        # 115°F
+    step: 0.5
+    initial: 38    # 100°F
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-high
+
+  toothless_basking_max_c:
+    name: "Basking Max Safe Temp (°C)"
+    min: 38        # 100°F
+    max: 50        # 122°F
+    step: 0.5
+    initial: 46    # 115°F — above this = CRITICAL alert
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-alert
+
+  toothless_basking_min_day_c:
+    name: "Basking Min Day Temp (°C)"
+    min: 29        # 85°F
+    max: 38        # 100°F
+    step: 0.5
+    initial: 35    # 95°F — below this during day = lamp stays on
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-low
+
+  # Cool side targets
+  toothless_cool_target_c:
+    name: "Cool Side Target Temp (°C)"
+    min: 24        # 75°F
+    max: 32        # 90°F
+    step: 0.5
+    initial: 28    # 82°F
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer
+
+  # Night time minimum (heat pad safety trigger)
+  toothless_night_min_c:
+    name: "Night Min Safe Temp (°C)"
+    min: 15        # 59°F
+    max: 24        # 75°F
+    step: 0.5
+    initial: 18    # 65°F — below this at night = heat pad ON
+    unit_of_measurement: "°C"
+    icon: mdi:weather-night
+
+  # Water dish temperature warning
+  toothless_water_max_c:
+    name: "Water Max Safe Temp (°C)"
+    min: 24        # 75°F
+    max: 38        # 100°F
+    step: 0.5
+    initial: 32    # 90°F — above this = water too hot alert
+    unit_of_measurement: "°C"
+    icon: mdi:water-thermometer
+
+# ══════════════════════════════════════════════════════════
+#  INPUT SELECT — Schedule mode
+# ══════════════════════════════════════════════════════════
+input_select:
+  toothless_mode:
+    name: "Toothless Enclosure Mode"
+    options:
+      - "Auto"
+      - "Day"
+      - "Night"
+      - "Off"
+    initial: "Auto"
+    icon: mdi:calendar-clock
+
+# ══════════════════════════════════════════════════════════
+#  INPUT DATETIME — Configurable schedule times
+# ══════════════════════════════════════════════════════════
+input_datetime:
+  toothless_day_start:
+    name: "Toothless Day Start"
+    has_time: true
+    has_date: false
+    initial: "07:00:00"
+    icon: mdi:weather-sunny
+
+  toothless_day_end:
+    name: "Toothless Day End"
+    has_time: true
+    has_date: false
+    initial: "20:00:00"
+    icon: mdi:weather-sunset
+
+  toothless_lights_off:
+    name: "Toothless Lights Off"
+    has_time: true
+    has_date: false
+    initial: "22:00:00"
+    icon: mdi:lightbulb-off
+
+# ══════════════════════════════════════════════════════════
+#  TEMPLATE SENSORS — Computed states & status text
+# ══════════════════════════════════════════════════════════
+template:
+  - sensor:
+      # Current schedule period
+      - name: "Toothless Schedule Period"
+        unique_id: toothless_schedule_period
+        icon: mdi:calendar-clock
+        state: >
+          {% set now = now() %}
+          {% set h = now.hour + now.minute / 60 %}
+          {% set day_start = states('input_datetime.toothless_day_start')[0:5].split(':') %}
+          {% set day_end = states('input_datetime.toothless_day_end')[0:5].split(':') %}
+          {% set lights_off = states('input_datetime.toothless_lights_off')[0:5].split(':') %}
+          {% set ds = day_start[0]|int + day_start[1]|int / 60 %}
+          {% set de = day_end[0]|int + day_end[1]|int / 60 %}
+          {% set lo = lights_off[0]|int + lights_off[1]|int / 60 %}
+          {% if states('input_select.toothless_mode') != 'Auto' %}
+            {{ states('input_select.toothless_mode') }}
+          {% elif h >= ds and h < de %}
+            Day
+          {% elif h >= de and h < lo %}
+            Evening
+          {% else %}
+            Night
+          {% endif %}
+
+      # Basking temp in °F (from ESPHome sensor)
+      - name: "Toothless Basking Temp °F Display"
+        unique_id: toothless_basking_f_display
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state: >
+          {% set c = states('sensor.toothless_basking_temperature') | float(0) %}
+          {{ ((c * 9/5) + 32) | round(1) }}
+
+      # Cool side temp in °F
+      - name: "Toothless Cool Side Temp °F Display"
+        unique_id: toothless_cool_f_display
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state: >
+          {% set c = states('sensor.toothless_cool_side_temperature') | float(0) %}
+          {{ ((c * 9/5) + 32) | round(1) }}
+
+      # Water temp in °F
+      - name: "Toothless Water Temp °F Display"
+        unique_id: toothless_water_f_display
+        unit_of_measurement: "°F"
+        device_class: temperature
+        state: >
+          {% set c = states('sensor.toothless_water_temperature') | float(0) %}
+          {{ ((c * 9/5) + 32) | round(1) }}
+
+      # Overall enclosure health status
+      - name: "Toothless Enclosure Status"
+        unique_id: toothless_enclosure_status
+        icon: >
+          {% set s = this.state %}
+          {% if s == 'OK' %}mdi:check-circle
+          {% elif s == 'Warning' %}mdi:alert
+          {% else %}mdi:alert-circle{% endif %}
+        state: >
+          {% set basking = states('sensor.toothless_basking_temperature') | float(0) %}
+          {% set cool = states('sensor.toothless_cool_side_temperature') | float(0) %}
+          {% set water_empty = is_state('binary_sensor.toothless_water_dish_empty', 'on') %}
+          {% set max_c = states('input_number.toothless_basking_max_c') | float(46) %}
+          {% set night_min = states('input_number.toothless_night_min_c') | float(18) %}
+          {% set period = states('sensor.toothless_schedule_period') %}
+          {% if basking > max_c %}
+            Critical — Overheating!
+          {% elif basking < night_min and period == 'Night' %}
+            Critical — Too Cold!
+          {% elif water_empty %}
+            Warning — Water Dish Empty
+          {% elif is_state('binary_sensor.toothless_monitor_status', 'off') %}
+            Warning — Sensor Offline
+          {% else %}
+            OK
+          {% endif %}

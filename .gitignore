@@ -1,0 +1,40 @@
+# ============================================================
+#  .gitignore — Toothless Enclosure Monitor
+# ============================================================
+
+# NEVER commit actual secrets
+secrets.yaml
+.secrets
+
+# ESPHome build artifacts
+esphome/.esphome/
+esphome/build/
+esphome/.pioenvs/
+esphome/.piolibdeps/
+
+# Home Assistant generated files
+homeassistant/.storage/
+homeassistant/home-assistant.log
+homeassistant/home-assistant_v2.db
+homeassistant/home-assistant_v2.db-shm
+homeassistant/home-assistant_v2.db-wal
+homeassistant/*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Editor directories
+.vscode/
+.idea/
+*.code-workspace
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.env
+venv/

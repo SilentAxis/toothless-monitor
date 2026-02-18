@@ -1,0 +1,239 @@
+# ============================================================
+#  Toothless Enclosure — Lovelace Dashboard
+#  File: config/dashboards/toothless.yaml
+#
+#  INSTALL OPTIONS:
+#  A) Raw config editor: Paste into a new dashboard view
+#  B) Via dashboard YAML:
+#     In configuration.yaml add:
+#       lovelace:
+#         mode: yaml
+#         dashboards:
+#           toothless-dashboard:
+#             mode: yaml
+#             title: Toothless
+#             icon: mdi:dragon
+#             show_in_sidebar: true
+#             filename: dashboards/toothless.yaml
+#
+#  REQUIRED CUSTOM CARDS (install via HACS):
+#  - mini-graph-card  (temperature history graphs)
+#  - mushroom-cards   (clean status chips)  — optional but nice
+# ============================================================
+
+title: 🦎 Toothless
+views:
+  - title: Enclosure
+    path: toothless
+    icon: mdi:dragon
+    type: panel
+    cards:
+      - type: vertical-stack
+        cards:
+
+          # ── Header Status Bar ──────────────────────────
+          - type: horizontal-stack
+            cards:
+              - type: entity
+                entity: sensor.toothless_enclosure_status
+                name: "Enclosure Status"
+                icon: mdi:dragon
+                card_mod:
+                  style: |
+                    ha-card {
+                      background: {% if is_state('sensor.toothless_enclosure_status', 'OK') %}
+                        rgba(0,200,83,0.15)
+                      {% elif 'Warning' in states('sensor.toothless_enclosure_status') %}
+                        rgba(255,165,0,0.15)
+                      {% else %}
+                        rgba(255,50,50,0.2)
+                      {% endif %};
+                    }
+
+              - type: entity
+                entity: sensor.toothless_schedule_period
+                name: "Schedule"
+                icon: mdi:calendar-clock
+
+              - type: entity
+                entity: input_boolean.toothless_automation_enabled
+                name: "Auto Mode"
+                icon: mdi:auto-fix
+
+          # ── Live Camera Feed ───────────────────────────
+          - type: picture-entity
+            entity: camera.toothless_camera
+            name: "Toothless — Live View"
+            show_state: false
+            camera_view: live
+            aspect_ratio: "4:3"
+
+          # ── Temperature Gauges ─────────────────────────
+          - type: horizontal-stack
+            cards:
+              - type: gauge
+                entity: sensor.toothless_basking_temperature
+                name: "Basking (°C)"
+                min: 20
+                max: 55
+                needle: true
+                severity:
+                  green: 35
+                  yellow: 43
+                  red: 46
+
+              - type: gauge
+                entity: sensor.toothless_basking_temp_f_display
+                name: "Basking (°F)"
+                min: 68
+                max: 131
+                needle: true
+                severity:
+                  green: 95
+                  yellow: 110
+                  red: 115
+
+          - type: horizontal-stack
+            cards:
+              - type: gauge
+                entity: sensor.toothless_cool_side_temperature
+                name: "Cool Side (°C)"
+                min: 15
+                max: 40
+                needle: true
+                severity:
+                  green: 24
+                  yellow: 30
+                  red: 34
+
+              - type: gauge
+                entity: sensor.toothless_cool_side_temp_f_display
+                name: "Cool Side (°F)"
+                min: 60
+                max: 104
+                needle: true
+                severity:
+                  green: 75
+                  yellow: 86
+                  red: 94
+
+          - type: horizontal-stack
+            cards:
+              - type: gauge
+                entity: sensor.toothless_water_temperature
+                name: "Water (°C)"
+                min: 15
+                max: 45
+                needle: true
+                severity:
+                  green: 22
+                  yellow: 30
+                  red: 33
+
+              - type: gauge
+                entity: sensor.toothless_water_temp_f_display
+                name: "Water (°F)"
+                min: 60
+                max: 113
+                needle: true
+                severity:
+                  green: 72
+                  yellow: 86
+                  red: 91
+
+          # ── Water Dish Status ──────────────────────────
+          - type: entity
+            entity: binary_sensor.toothless_water_dish_empty
+            name: "Water Dish"
+            icon: mdi:cup-water
+            state_color: true
+
+          # ── Heat Source Controls ───────────────────────
+          - type: entities
+            title: "Heat Sources"
+            icon: mdi:fire
+            entities:
+              - entity: switch.plug_01
+                name: "Heat Lamp"
+                icon: mdi:lightbulb
+              - entity: switch.plug_02
+                name: "Heat Pad"
+                icon: mdi:heating-coil
+              - entity: switch.plug_03
+                name: "UVB Light 1"
+                icon: mdi:white-balance-sunny
+              - entity: switch.plug_04
+                name: "UVB Light 2"
+                icon: mdi:white-balance-sunny
+
+          # ── Schedule Controls ──────────────────────────
+          - type: entities
+            title: "Schedule Settings"
+            icon: mdi:calendar-clock
+            entities:
+              - entity: input_select.toothless_mode
+                name: "Mode"
+              - entity: input_datetime.toothless_day_start
+                name: "Day Start"
+              - entity: input_datetime.toothless_day_end
+                name: "Lights Off"
+              - entity: input_datetime.toothless_lights_off
+                name: "Full Night"
+
+          # ── Temperature Thresholds ─────────────────────
+          - type: entities
+            title: "Temperature Thresholds"
+            icon: mdi:thermometer-lines
+            show_header_toggle: false
+            entities:
+              - entity: input_number.toothless_basking_target_c
+                name: "Basking Target"
+              - entity: input_number.toothless_basking_max_c
+                name: "Basking Max (Alert)"
+              - entity: input_number.toothless_basking_min_day_c
+                name: "Basking Min (Day)"
+              - entity: input_number.toothless_cool_target_c
+                name: "Cool Side Target"
+              - entity: input_number.toothless_night_min_c
+                name: "Night Minimum"
+              - entity: input_number.toothless_water_max_c
+                name: "Water Max"
+
+          # ── Temperature History Graph ──────────────────
+          - type: history-graph
+            title: "Temperature History (24h)"
+            hours_to_show: 24
+            refresh_interval: 60
+            entities:
+              - entity: sensor.toothless_basking_temperature
+                name: Basking
+              - entity: sensor.toothless_cool_side_temperature
+                name: Cool Side
+              - entity: sensor.toothless_water_temperature
+                name: Water
+
+          # ── Notifications & Overrides ──────────────────
+          - type: entities
+            title: "Alerts & Overrides"
+            icon: mdi:bell-cog
+            entities:
+              - entity: input_boolean.toothless_notifications_enabled
+                name: "Notifications"
+              - entity: input_boolean.toothless_manual_override
+                name: "Manual Override"
+                icon: mdi:hand-back-right
+
+          # ── Diagnostics ────────────────────────────────
+          - type: entities
+            title: "Diagnostics"
+            icon: mdi:information-outline
+            show_header_toggle: false
+            entities:
+              - entity: binary_sensor.toothless_monitor_status
+                name: "ESP32 Online"
+              - entity: sensor.toothless_monitor_wifi
+                name: "WiFi Signal"
+              - entity: sensor.toothless_monitor_uptime
+                name: "Uptime"
+              - entity: sensor.toothless_monitor_ip
+                name: "IP Address"
