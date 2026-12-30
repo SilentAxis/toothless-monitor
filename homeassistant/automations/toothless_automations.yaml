@@ -1,0 +1,468 @@
+# ============================================================
+#  Toothless Enclosure — Automations
+#  File: config/automations/toothless_automations.yaml
+#
+#  INSTALL: Add to configuration.yaml (keeps your UI automations):
+#    automation toothless: !include_dir_merge_list automations/
+#
+#  Needs packages/toothless_enclosure.yaml, which holds the heat
+#  decisions, the thresholds and the notification script.
+#  Notification targets are notify_mike and notify_daughter in
+#  secrets.yaml.
+#
+#  Alerts use script.turn_on so a failed message can never stop
+#  an automation part-way.
+# ============================================================
+
+# ══════════════════════════════════════════════════════════
+#  FIRST RUN — Load default thresholds and schedule once
+# ══════════════════════════════════════════════════════════
+- id: toothless_first_run
+  alias: "Toothless — First Run Defaults"
+  description: "Set thresholds and schedule the first time only"
+  triggers:
+    - trigger: homeassistant
+      event: start
+    - trigger: time_pattern
+      minutes: "/1"
+  conditions:
+    - condition: state
+      entity_id: input_boolean.toothless_initialized
+      state: "off"
+  actions:
+    - action: script.toothless_load_defaults
+
+# ══════════════════════════════════════════════════════════
+#  CLIMATE CONTROL — Make the plugs match the demand sensors
+#  Runs on every change, at startup and once a minute, so missed
+#  schedule times and missed commands correct themselves.
+#  Paused by manual override or automation-off, EXCEPT that a heat
+#  lockout always forces everything off.
+# ══════════════════════════════════════════════════════════
+- id: toothless_climate_control
+  alias: "Toothless — Climate Control"
+  description: "Drive lamp, heat pad and UVB from the demand sensors"
+  mode: restart
+  triggers:
+    - trigger: homeassistant
+      event: start
+    - trigger: time_pattern
+      minutes: "/1"
+    - trigger: state
+      entity_id:
+        - binary_sensor.toothless_lamp_demand
+        - binary_sensor.toothless_heat_pad_demand
+        - binary_sensor.toothless_uvb_demand
+        - input_boolean.toothless_automation_enabled
+        - input_boolean.toothless_manual_override
+        - input_boolean.toothless_heat_lockout
+  conditions:
+    - condition: template
+      value_template: >
+        {{ is_state('input_boolean.toothless_heat_lockout', 'on')
+           or (is_state('input_boolean.toothless_automation_enabled', 'on')
+               and is_state('input_boolean.toothless_manual_override', 'off')) }}
+  actions:
+    - repeat:
+        for_each:
+          - { plug: switch.plug_01, demand: binary_sensor.toothless_lamp_demand }
+          - { plug: switch.plug_02, demand: binary_sensor.toothless_heat_pad_demand }
+          - { plug: switch.plug_03, demand: binary_sensor.toothless_uvb_demand }
+          - { plug: switch.plug_04, demand: binary_sensor.toothless_uvb_demand }
+        sequence:
+          - variables:
+              want: >
+                {{ 'on' if is_state(repeat.item.demand, 'on')
+                   and is_state('input_boolean.toothless_heat_lockout', 'off') else 'off' }}
+          - if:
+              - condition: template
+                value_template: "{{ not is_state(repeat.item.plug, want) }}"
+            then:
+              - action: "switch.turn_{{ want }}"
+                continue_on_error: true
+                target:
+                  entity_id: "{{ repeat.item.plug }}"
+
+# ══════════════════════════════════════════════════════════
+#  SAFETY — Overheating (CRITICAL)
+#  Works in every mode, including manual override.
+# ══════════════════════════════════════════════════════════
+- id: toothless_overheating_critical
+  alias: "Toothless — CRITICAL: Overheating"
+  description: "Lock out all heat if either zone exceeds its safe maximum"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.toothless_overheating
+      to: "on"
+    - trigger: time_pattern
+      minutes: "/1"
+  conditions:
+    - condition: state
+      entity_id: binary_sensor.toothless_overheating
+      state: "on"
+    - condition: state
+      entity_id: input_boolean.toothless_heat_lockout
+      state: "off"
+  actions:
+    # Latch first: climate control also turns the plugs off and retries
+    - action: input_boolean.turn_on
+      target:
+        entity_id: input_boolean.toothless_heat_lockout
+    - action: switch.turn_off
+      continue_on_error: true
+      target:
+        entity_id:
+          - switch.plug_01
+          - switch.plug_02
+          - switch.plug_03
+          - switch.plug_04
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          critical: true
+          title: "🔥 TOOTHLESS CRITICAL — Overheating!"
+          message: >
+            ⚠️ URGENT: Basking
+            {{ states('sensor.toothless_basking_temperature') }}°C /
+            {{ states('sensor.toothless_basking_temp_f_display') }}°F,
+            cool side
+            {{ states('sensor.toothless_cool_side_temperature') }}°C /
+            {{ states('sensor.toothless_cool_side_temp_f_display') }}°F.
+            All plugs were told to turn off and stay locked off until you
+            clear Heat Lockout on the dashboard. Check the enclosure immediately!
+          daughter_message: >
+            ⚠️ URGENT: Toothless's enclosure is TOO HOT!
+            Basking {{ states('sensor.toothless_basking_temp_f_display') }}°F,
+            cool side {{ states('sensor.toothless_cool_side_temp_f_display') }}°F.
+            The heat was told to turn off. Check on him NOW! 🦎
+    - action: logbook.log
+      data:
+        name: Toothless
+        message: >
+          CRITICAL: Overheating. Basking
+          {{ states('sensor.toothless_basking_temperature') }}°C, cool side
+          {{ states('sensor.toothless_cool_side_temperature') }}°C. Heat locked out.
+
+- id: toothless_lockout_reminder
+  alias: "Toothless — Heat Lockout Reminder"
+  description: "Repeat every 30 minutes while heat is locked out"
+  triggers:
+    - trigger: time_pattern
+      minutes: "/30"
+  conditions:
+    - condition: state
+      entity_id: input_boolean.toothless_heat_lockout
+      state: "on"
+      for:
+        minutes: 15
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          critical: true
+          title: "🔒 Toothless — Heat Still Locked Out"
+          message: >
+            No heat or UVB is running. Basking
+            {{ states('sensor.toothless_basking_temperature') }}°C, cool side
+            {{ states('sensor.toothless_cool_side_temperature') }}°C.
+            Find the cause, then turn off Heat Lockout on the dashboard.
+
+- id: toothless_heat_stuck_on
+  alias: "Toothless — CRITICAL: Plug Not Turning Off"
+  description: "A plug is not confirmed off during a heat lockout"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.toothless_heat_stuck_on
+      to: "on"
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          critical: true
+          title: "🚨 TOOTHLESS CRITICAL — UNPLUG THE HEAT"
+          message: >
+            Heat is locked out but at least one plug is not confirmed off.
+            Unplug the heat sources at the wall NOW.
+          daughter_message: >
+            🚨 Toothless's heater might not have turned off.
+            Please unplug it at the wall, or get Dad right now!
+
+# ══════════════════════════════════════════════════════════
+#  SAFETY — Probe Fault
+#  Climate control has already turned the affected heat off.
+# ══════════════════════════════════════════════════════════
+- id: toothless_probe_fault
+  alias: "Toothless — Probe Fault"
+  description: "Alert when a temperature probe stops giving valid readings"
+  triggers:
+    - trigger: state
+      entity_id:
+        - binary_sensor.toothless_basking_probe_fault
+        - binary_sensor.toothless_cool_side_probe_fault
+        - binary_sensor.toothless_water_probe_fault
+      to: "on"
+    # A probe that is still dead after the board comes back
+    - trigger: state
+      entity_id: binary_sensor.toothless_monitor_status
+      to: "on"
+      for:
+        minutes: 3
+  conditions:
+    # If the whole board is offline, the offline alert covers it
+    - condition: state
+      entity_id: binary_sensor.toothless_monitor_status
+      state: "on"
+    - condition: state
+      entity_id:
+        - binary_sensor.toothless_basking_probe_fault
+        - binary_sensor.toothless_cool_side_probe_fault
+        - binary_sensor.toothless_water_probe_fault
+      match: any
+      state: "on"
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          critical: true
+          title: "🌡️ Toothless — Probe Fault"
+          message: >
+            No valid reading from:
+            {% if is_state('binary_sensor.toothless_basking_probe_fault', 'on') %}
+            basking (heat lamp held off in automatic mode).
+            {% endif %}
+            {% if is_state('binary_sensor.toothless_cool_side_probe_fault', 'on') %}
+            cool side (heat pad held off in automatic mode).
+            {% endif %}
+            {% if is_state('binary_sensor.toothless_water_probe_fault', 'on') %}
+            water (heat not affected).
+            {% endif %}
+            Check the probe wiring.
+
+# ══════════════════════════════════════════════════════════
+#  SAFETY — Too Cold (any time of day)
+# ══════════════════════════════════════════════════════════
+- id: toothless_night_too_cold
+  alias: "Toothless — Safety: Too Cold"
+  description: "Alert if the cool side drops below the safe minimum"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.toothless_too_cold
+      to: "on"
+  actions:
+    - variables:
+        pad: >
+          {{ 'Heat pad is on.' if is_state('switch.plug_02', 'on')
+             else 'Heat pad is NOT on, check it.' }}
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          critical: true
+          title: "🥶 Toothless — Too Cold!"
+          message: >
+            Enclosure cool side dropped to
+            {{ states('sensor.toothless_cool_side_temperature') }}°C /
+            {{ states('sensor.toothless_cool_side_temp_f_display') }}°F. {{ pad }}
+          daughter_message: >
+            Toothless's enclosure is getting cold!
+            {{ states('sensor.toothless_cool_side_temperature') }}°C /
+            {{ states('sensor.toothless_cool_side_temp_f_display') }}°F.
+            {{ pad }} Check on him! 🦎
+
+# ══════════════════════════════════════════════════════════
+#  ALERT — Basking Zone Too Cool During Day
+# ══════════════════════════════════════════════════════════
+- id: toothless_basking_too_cold_day
+  alias: "Toothless — Day: Basking Too Cool"
+  description: "Alert if basking stays under its daytime minimum for 30 min"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.toothless_basking_too_cool
+      to: "on"
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          critical: true
+          title: "🌡️ Toothless — Basking Zone Low"
+          message: >
+            Basking zone has been low for 30 minutes, now
+            {{ states('sensor.toothless_basking_temperature') }}°C /
+            {{ states('sensor.toothless_basking_temp_f_display') }}°F.
+            Lamp plug is {{ states('switch.plug_01') }}.
+            Check the bulb, and that the probe is still in the basking spot.
+          daughter_title: "🌡️ Toothless — Needs More Heat"
+          daughter_message: >
+            Toothless's basking spot isn't warm enough today.
+            Only {{ states('sensor.toothless_basking_temp_f_display') }}°F. 🦎
+
+# ══════════════════════════════════════════════════════════
+#  WATER — Dish Empty Alert
+# ══════════════════════════════════════════════════════════
+- id: toothless_water_dish_empty
+  alias: "Toothless — Water Dish Empty"
+  description: "Alert when water dish float sensor detects empty"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.toothless_water_dish_empty
+      to: "on"
+      for:
+        minutes: 5
+  conditions:
+    - condition: state
+      entity_id: input_boolean.toothless_notifications_enabled
+      state: "on"
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          title: "💧 Toothless — Water Dish Empty"
+          message: "Toothless's water dish needs a refill! 🦎"
+          daughter_title: "💧 Toothless — Needs Water!"
+          daughter_message: "Hey! Toothless's water dish is empty. Can you fill it? 🦎💧"
+
+# ══════════════════════════════════════════════════════════
+#  WATER — Too Hot Alert
+# ══════════════════════════════════════════════════════════
+- id: toothless_water_too_hot
+  alias: "Toothless — Water Too Hot"
+  description: "Alert if water dish temperature is too high"
+  triggers:
+    - trigger: template
+      value_template: >
+        {{ states('sensor.toothless_water_temperature') | float(0) >
+           states('input_number.toothless_water_max_c') | float(32) }}
+      for:
+        minutes: 5
+  conditions:
+    - condition: state
+      entity_id: input_boolean.toothless_notifications_enabled
+      state: "on"
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          title: "♨️ Toothless — Water Too Hot"
+          message: >
+            Water dish temp is
+            {{ states('sensor.toothless_water_temperature') }}°C /
+            {{ states('sensor.toothless_water_temp_f_display') }}°F.
+            Consider moving dish away from heat pad.
+
+# ══════════════════════════════════════════════════════════
+#  CONNECTIVITY — Monitor and plug offline alerts
+# ══════════════════════════════════════════════════════════
+- id: toothless_monitor_offline
+  alias: "Toothless — Monitor Offline"
+  description: "Alert if ESP32 goes offline"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.toothless_monitor_status
+      to:
+        - "off"
+        - "unavailable"
+      for:
+        minutes: 10
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          critical: true
+          title: "📡 Toothless Monitor — Offline"
+          message: >
+            Toothless's enclosure monitor has been offline for 10 minutes.
+            In automatic mode the heat lamp and heat pad are held off until it returns.
+            Check WiFi and power to the ESP32 board.
+          daughter_message: "Toothless's enclosure sensors are offline! Dad needs to check. 🦎"
+
+- id: toothless_monitor_back_online
+  alias: "Toothless — Monitor Back Online"
+  description: "Notify when ESP32 returns after an outage long enough to alert"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.toothless_monitor_status
+      from:
+        - "off"
+        - "unavailable"
+      to: "on"
+  conditions:
+    - condition: state
+      entity_id: input_boolean.toothless_notifications_enabled
+      state: "on"
+    - condition: template
+      value_template: >
+        {{ now() - trigger.from_state.last_changed >= timedelta(minutes=10) }}
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          title: "✅ Toothless Monitor — Back Online"
+          message: "Toothless's enclosure monitor is back online."
+
+- id: toothless_plug_offline
+  alias: "Toothless — Smart Plug Offline"
+  description: "Alert if a heat or UVB plug can't be controlled"
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.toothless_plug_offline
+      to: "on"
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          critical: true
+          title: "🔌 Toothless — Smart Plug Offline"
+          message: >
+            Home Assistant can't control at least one plug, and it may still be
+            on. Lamp: {{ states('switch.plug_01') }}, heat pad:
+            {{ states('switch.plug_02') }}, UVB 1: {{ states('switch.plug_03') }},
+            UVB 2: {{ states('switch.plug_04') }}.
+
+# ══════════════════════════════════════════════════════════
+#  DAILY SUMMARY — Morning report at 7:30 AM
+# ══════════════════════════════════════════════════════════
+- id: toothless_daily_summary
+  alias: "Toothless — Daily Morning Summary"
+  description: "Send a daily summary at 7:30 AM"
+  triggers:
+    - trigger: time
+      at: "07:30:00"
+  conditions:
+    - condition: state
+      entity_id: input_boolean.toothless_notifications_enabled
+      state: "on"
+  actions:
+    - action: script.turn_on
+      target:
+        entity_id: script.toothless_notify
+      data:
+        variables:
+          title: "🦎 Toothless — Good Morning!"
+          message: |
+            Toothless morning summary:
+            🌡️ Basking: {{ states('sensor.toothless_basking_temperature') }}°C / {{ states('sensor.toothless_basking_temp_f_display') }}°F
+            ❄️ Cool Side: {{ states('sensor.toothless_cool_side_temperature') }}°C / {{ states('sensor.toothless_cool_side_temp_f_display') }}°F
+            💧 Water Temp: {{ states('sensor.toothless_water_temperature') }}°C / {{ states('sensor.toothless_water_temp_f_display') }}°F
+            🚰 Water Dish: {{ 'Empty — needs refill!' if is_state('binary_sensor.toothless_water_dish_empty', 'on') else 'OK' }}
+            📊 Status: {{ states('sensor.toothless_enclosure_status') }}

@@ -1,24 +1,22 @@
 # ============================================================
 #  Toothless Enclosure — Lovelace Dashboard
-#  File: config/dashboards/toothless.yaml
+#  File: config/dashboards/toothless_dashboard.yaml
 #
 #  INSTALL OPTIONS:
 #  A) Raw config editor: Paste into a new dashboard view
 #  B) Via dashboard YAML:
 #     In configuration.yaml add:
 #       lovelace:
-#         mode: yaml
 #         dashboards:
 #           toothless-dashboard:
 #             mode: yaml
 #             title: Toothless
 #             icon: mdi:dragon
 #             show_in_sidebar: true
-#             filename: dashboards/toothless.yaml
+#             filename: dashboards/toothless_dashboard.yaml
 #
-#  REQUIRED CUSTOM CARDS (install via HACS):
-#  - mini-graph-card  (temperature history graphs)
-#  - mushroom-cards   (clean status chips)  — optional but nice
+#  OPTIONAL (install via HACS):
+#  - card-mod  (colours the status card; everything works without it)
 # ============================================================
 
 title: 🦎 Toothless
@@ -59,6 +57,22 @@ views:
                 entity: input_boolean.toothless_automation_enabled
                 name: "Auto Mode"
                 icon: mdi:auto-fix
+
+          # ── Heat Lockout (only shown while active) ─────
+          - type: conditional
+            conditions:
+              - condition: state
+                entity: input_boolean.toothless_heat_lockout
+                state: "on"
+            card:
+              type: entities
+              title: "🔥 HEAT LOCKED OUT — check the enclosure, then turn off"
+              show_header_toggle: false
+              entities:
+                - entity: input_boolean.toothless_heat_lockout
+                  name: "Heat Lockout"
+                - entity: binary_sensor.toothless_heat_stuck_on
+                  name: "Plug Not Turning Off"
 
           # ── Live Camera Feed ───────────────────────────
           - type: picture-entity
@@ -150,8 +164,9 @@ views:
 
           # ── Heat Source Controls ───────────────────────
           - type: entities
-            title: "Heat Sources"
+            title: "Heat Sources (use Manual Override to control by hand)"
             icon: mdi:fire
+            show_header_toggle: false
             entities:
               - entity: switch.plug_01
                 name: "Heat Lamp"
@@ -194,6 +209,8 @@ views:
                 name: "Basking Min (Day)"
               - entity: input_number.toothless_cool_target_c
                 name: "Cool Side Target"
+              - entity: input_number.toothless_cool_max_c
+                name: "Cool Side Max (Alert)"
               - entity: input_number.toothless_night_min_c
                 name: "Night Minimum"
               - entity: input_number.toothless_water_max_c
@@ -216,9 +233,10 @@ views:
           - type: entities
             title: "Alerts & Overrides"
             icon: mdi:bell-cog
+            show_header_toggle: false
             entities:
               - entity: input_boolean.toothless_notifications_enabled
-                name: "Notifications"
+                name: "Routine Notifications"
               - entity: input_boolean.toothless_manual_override
                 name: "Manual Override"
                 icon: mdi:hand-back-right
@@ -231,6 +249,14 @@ views:
             entities:
               - entity: binary_sensor.toothless_monitor_status
                 name: "ESP32 Online"
+              - entity: binary_sensor.toothless_basking_probe_fault
+                name: "Basking Probe"
+              - entity: binary_sensor.toothless_cool_side_probe_fault
+                name: "Cool Side Probe"
+              - entity: binary_sensor.toothless_water_probe_fault
+                name: "Water Probe"
+              - entity: binary_sensor.toothless_plug_offline
+                name: "Smart Plugs"
               - entity: sensor.toothless_monitor_wifi
                 name: "WiFi Signal"
               - entity: sensor.toothless_monitor_uptime

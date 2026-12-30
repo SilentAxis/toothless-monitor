@@ -15,7 +15,7 @@
 #  │               All three share this single pin (daisy-chain)
 #  │               4.7kΩ pull-up resistor between GPIO1 and 3.3V
 #  │
-#  ├── GPIO2  ── Float switch (water dish level)
+#  ├── GPIO21 ── Float switch (water dish level)
 #  │               Other leg of float switch → GND
 #  │               Internal pull-up enabled (no resistor needed)
 #  │               Float UP (water present) = LOW = OK
@@ -27,18 +27,24 @@
 #
 #  CAMERA PINS (reserved — do not use for anything else)
 #  GPIO 4,5,6,7,8,9,10,11,12,13,15,16,17,18
-#  USB UART: GPIO 19, 20
+#  USB: GPIO 19, 20
+#  PSRAM: GPIO 35, 36, 37    SD card slot: GPIO 38, 39, 40
+#  Onboard LEDs: GPIO 2, 48
 #  Strapping (avoid): GPIO 0, 3, 45, 46
 # ============================================================
 
 esphome:
   name: toothless-monitor
-  friendly_name: Toothless Enclosure Monitor
+  # Home Assistant builds entity IDs as <friendly_name>_<entity name>, e.g.
+  # sensor.toothless_basking_temperature. The automations rely on these IDs,
+  # so do not rename this or put "Toothless" in the entity names below.
+  friendly_name: Toothless
   comment: "Bearded Dragon enclosure — Temp, Camera, Water"
 
 esp32:
   board: esp32-s3-devkitc-1
   variant: esp32s3
+  flash_size: 8MB   # N8R8 module
   framework:
     type: arduino
     version: recommended
@@ -55,7 +61,7 @@ logger:
 # ── Home Assistant API ────────────────────────────────────
 api:
   encryption:
-    key: !secret toothless_api_key  # generate with: esphome generate-secret
+    key: !secret toothless_api_key  # generate with: openssl rand -base64 32
 
 # ── OTA Updates ───────────────────────────────────────────
 ota:
@@ -81,9 +87,11 @@ time:
     id: ha_time
 
 # ── Status LED ────────────────────────────────────────────
+# GPIO2 is the plain onboard LED. (GPIO48 is an addressable RGB LED,
+# which status_led cannot drive.)
 status_led:
   pin:
-    number: GPIO48
+    number: GPIO2
     inverted: false
 
 # ══════════════════════════════════════════════════════════
@@ -103,34 +111,34 @@ one_wire:
 #  3. Note each address — physically warm each probe with
 #     your fingers one at a time to identify which is which
 #  4. Replace the index: values below with address: 0xXXXX
-#     once identified for reliability
+#     BEFORE connecting any heat source. With index:, one dead
+#     probe shifts the others, so the wrong zone controls the lamp.
 # ══════════════════════════════════════════════════════════
 sensor:
   # Probe 1 — Basking Zone (hottest area under heat lamp)
   - platform: dallas_temp
     id: temp_basking
     index: 0
-    name: "Toothless Basking Temperature"
+    name: "Basking Temperature"
     unit_of_measurement: "°C"
     accuracy_decimals: 1
     update_interval: 30s
     filters:
+      - filter_out: 85.0   # DS18B20 power-on value, not a real reading
       - sliding_window_moving_average:
           window_size: 3
           send_every: 1
-    on_value:
-      then:
-        - component.update: temp_basking_f
 
   # Probe 2 — Cool Side (opposite end from basking lamp)
   - platform: dallas_temp
     id: temp_cool
     index: 1
-    name: "Toothless Cool Side Temperature"
+    name: "Cool Side Temperature"
     unit_of_measurement: "°C"
     accuracy_decimals: 1
     update_interval: 30s
     filters:
+      - filter_out: 85.0   # DS18B20 power-on value, not a real reading
       - sliding_window_moving_average:
           window_size: 3
           send_every: 1
@@ -139,48 +147,22 @@ sensor:
   - platform: dallas_temp
     id: temp_water
     index: 2
-    name: "Toothless Water Temperature"
+    name: "Water Temperature"
     unit_of_measurement: "°C"
     accuracy_decimals: 1
     update_interval: 30s
-
-  # Fahrenheit template sensors
-  - platform: template
-    id: temp_basking_f
-    name: "Toothless Basking Temp °F"
-    unit_of_measurement: "°F"
-    accuracy_decimals: 1
-    update_interval: 30s
-    lambda: |-
-      return (id(temp_basking).state * 9.0 / 5.0) + 32.0;
-
-  - platform: template
-    id: temp_cool_f
-    name: "Toothless Cool Side Temp °F"
-    unit_of_measurement: "°F"
-    accuracy_decimals: 1
-    update_interval: 30s
-    lambda: |-
-      return (id(temp_cool).state * 9.0 / 5.0) + 32.0;
-
-  - platform: template
-    id: temp_water_f
-    name: "Toothless Water Temp °F"
-    unit_of_measurement: "°F"
-    accuracy_decimals: 1
-    update_interval: 30s
-    lambda: |-
-      return (id(temp_water).state * 9.0 / 5.0) + 32.0;
+    filters:
+      - filter_out: 85.0
 
   # WiFi signal strength for diagnostics
   - platform: wifi_signal
-    name: "Toothless Monitor WiFi"
+    name: "Monitor WiFi"
     update_interval: 60s
     entity_category: diagnostic
 
   # Uptime
   - platform: uptime
-    name: "Toothless Monitor Uptime"
+    name: "Monitor Uptime"
     update_interval: 60s
     entity_category: diagnostic
 
@@ -191,12 +173,12 @@ binary_sensor:
   - platform: gpio
     id: water_dish_float
     pin:
-      number: GPIO2
+      number: GPIO21
       mode:
         input: true
         pullup: true
       inverted: false
-    name: "Toothless Water Dish Empty"
+    name: "Water Dish Empty"
     device_class: problem
     # Debounce to ignore splashing
     filters:
@@ -205,7 +187,7 @@ binary_sensor:
 
   # Board connectivity status
   - platform: status
-    name: "Toothless Monitor Status"
+    name: "Monitor Status"
     entity_category: diagnostic
 
 # ══════════════════════════════════════════════════════════
@@ -217,7 +199,7 @@ i2c:
     scl: GPIO5
 
 esp32_camera:
-  name: "Toothless Camera"
+  name: "Camera"
   external_clock:
     pin: GPIO15
     frequency: 20MHz
@@ -247,8 +229,8 @@ esp32_camera_web_server:
 text_sensor:
   - platform: wifi_info
     ip_address:
-      name: "Toothless Monitor IP"
+      name: "Monitor IP"
       entity_category: diagnostic
     ssid:
-      name: "Toothless Monitor SSID"
+      name: "Monitor SSID"
       entity_category: diagnostic

@@ -32,11 +32,13 @@ is essential for digestion, immune function, and overall health.
 
 | Alert                  | Threshold     | Action                    |
 |------------------------|---------------|---------------------------|
-| Basking too hot        | > 115°F/46°C  | ALL heat off + notify     |
-| Basking too cold (day) | < 95°F/35°C   | Heat lamp on + notify     |
-| Ambient too cold (night)| < 65°F/18°C  | Heat pad on + notify      |
+| Basking too hot        | > 115°F/46°C  | ALL plugs locked off + notify |
+| Cool side too hot      | > 95°F/35°C   | ALL plugs locked off + notify |
+| Probe fault            | No valid reading for 2 min | That heat source off + notify |
+| Basking too cold (day) | < 95°F/35°C for 30 min | Notify (lamp already on) |
+| Ambient too cold       | < 65°F/18°C  | Notify; heat pad on       |
 | Water too hot          | > 90°F/32°C   | Notify only               |
-| Water dish empty       | Float LOW     | Notify only               |
+| Water dish empty       | Float down    | Notify only               |
 
 ---
 
@@ -44,8 +46,8 @@ is essential for digestion, immune function, and overall health.
 
 | Device     | Zone        | Schedule             | Notes                         |
 |------------|-------------|----------------------|-------------------------------|
-| Heat Lamp  | Basking     | On 07:00, Off 20:00  | Primary basking heat source   |
-| Heat Pad   | Ambient     | On if temp low       | Supplemental / night safety   |
+| Heat Lamp  | Basking     | 07:00–20:00, cycles around target | Primary basking heat source |
+| Heat Pad   | Ambient     | Cycles around cool side target; night minimum after 22:00 | Supplemental / night safety   |
 | UVB Light 1| Full spectrum| On 07:00, Off 20:00 | UVB exposure for D3 synthesis |
 | UVB Light 2| Full spectrum| On 07:00, Off 20:00 | Redundant / full coverage     |
 
@@ -74,7 +76,7 @@ Bearded dragons are a **dry species** — unlike tropical reptiles.
 High humidity increases risk of respiratory infections.
 A humidity sensor is not included in this build (not needed for
 standard bearded dragon care), but a DHT22 could be added to
-GPIO21 if desired in a future expansion.
+GPIO47 if desired in a future expansion.
 
 ---
 

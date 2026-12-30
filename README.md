@@ -15,7 +15,7 @@ A fully automated bearded dragon enclosure monitoring and control system built w
 - 📷 **Live camera feed** — OV2640 camera stream directly in Home Assistant dashboard
 - 💧 **Water dish alert** — Float sensor detects when dish needs refilling
 - 🔌 **Automated heat control** — Day/Evening/Night scheduling for all 4 heat sources
-- 🛡️ **Safety cutoffs** — Emergency shutoff if temperature exceeds safe limits
+- 🛡️ **Safety cutoffs** — Heat locks off if either zone overheats, and turns off if a probe fails
 - 📱 **BlueBubbles notifications** — Instant alerts to owner and daughter's iPhone
 - 📊 **HA Dashboard** — Live gauges, camera, controls, and 24h temperature history
 - 🔧 **Fully configurable** — All thresholds and schedules adjustable from the dashboard
@@ -52,7 +52,7 @@ Freenove ESP32-S3 CAM Board
 │               └── Probe 3: Water dish
 │               [ 4.7kΩ pull-up between GPIO1 and 3.3V ]
 │
-├── GPIO2 ──── Float switch (water dish)
+├── GPIO21 ─── Float switch (water dish)
 │               └── Other leg → GND
 │               [ Internal pull-up enabled — no resistor needed ]
 │
@@ -94,18 +94,29 @@ toothless-monitor/
 ## 🚀 Installation
 
 ### Prerequisites
-- Home Assistant (2024.x or later)
+- Home Assistant 2024.10 or later, using **metric units** (the thresholds are in °C)
 - ESPHome add-on installed in HA
-- BlueBubbles integration configured in HA
+- BlueBubbles notifications set up in HA (not built in; any `notify.*` action works)
+- Four smart plugs named `switch.plug_01` to `switch.plug_04`, or edit those names in the package, automations and dashboard
 
 ### Step 1 — Secrets
 
-Copy `secrets.yaml.example` to your HA `secrets.yaml` and fill in your values:
+ESPHome and Home Assistant read **different** secrets files. Add the values from
+`secrets.yaml.example` to each:
+
+`config/esphome/secrets.yaml`
 
 ```yaml
-toothless_api_key: "generate_with_esphome_ui"
+toothless_api_key: "output of: openssl rand -base64 32"
 toothless_ota_password: "your_strong_password"
-toothless_ap_password: "your_ap_fallback_password"
+toothless_ap_password: "at_least_8_characters"
+wifi_ssid: "your_network"
+wifi_password: "your_wifi_password"
+```
+
+`config/secrets.yaml`
+
+```yaml
 notify_mike: notify.bluebubbles_YOUR_HANDLE
 notify_daughter: notify.bluebubbles_DAUGHTERS_HANDLE
 ```
@@ -113,11 +124,13 @@ notify_daughter: notify.bluebubbles_DAUGHTERS_HANDLE
 ### Step 2 — Copy Files
 
 ```bash
-# From your HA config directory
-cp esphome/toothless-monitor.yaml config/esphome/
-cp homeassistant/packages/toothless_enclosure.yaml config/packages/
-cp homeassistant/automations/toothless_automations.yaml config/automations/
-cp homeassistant/dashboards/toothless_dashboard.yaml config/dashboards/
+# From this repo; set CONFIG to your HA config directory
+CONFIG=/config
+mkdir -p $CONFIG/esphome $CONFIG/packages $CONFIG/automations $CONFIG/dashboards
+cp esphome/toothless-monitor.yaml $CONFIG/esphome/
+cp homeassistant/packages/toothless_enclosure.yaml $CONFIG/packages/
+cp homeassistant/automations/toothless_automations.yaml $CONFIG/automations/
+cp homeassistant/dashboards/toothless_dashboard.yaml $CONFIG/dashboards/
 ```
 
 ### Step 3 — Update configuration.yaml
@@ -127,8 +140,20 @@ homeassistant:
   packages:
     toothless: !include packages/toothless_enclosure.yaml
 
-automation: !include_dir_merge_list automations/
+# The extra label keeps your existing "automation: !include automations.yaml"
+automation toothless: !include_dir_merge_list automations/
+
+lovelace:
+  dashboards:
+    toothless-dashboard:
+      mode: yaml
+      title: Toothless
+      icon: mdi:dragon
+      show_in_sidebar: true
+      filename: dashboards/toothless_dashboard.yaml
 ```
+
+Merge these into any `homeassistant:` or `lovelace:` section you already have, then restart Home Assistant.
 
 ### Step 4 — Flash ESP32
 
@@ -143,7 +168,33 @@ After first boot, check ESPHome logs for the 1-Wire device addresses:
 ```
 Found 1-Wire device: address=0x28XXXXXXXXXXXX
 ```
-Warm each probe with your finger one at a time to identify basking/cool side/water. Then update `toothless-monitor.yaml` to use `address:` instead of `index:` for reliable probe identification.
+Warm each probe with your finger one at a time to identify basking/cool side/water. Then update `toothless-monitor.yaml` to use `address:` instead of `index:`.
+
+> ⚠️ Do this **before connecting any heat**. With `index:`, one dead probe shifts the others, so the wrong zone could control the lamp.
+
+### Step 6 — Check, then enable
+
+1. In **Developer Tools → States**, confirm `sensor.toothless_basking_temperature`, `sensor.toothless_cool_side_temperature`, `sensor.toothless_water_temperature` and `binary_sensor.toothless_monitor_status` exist. If the names differ (for example after an earlier install), rename them to match. **The safety cutoff depends on these names.**
+2. With no heat connected, warm the basking probe past the limit and check that all plugs turn off and both phones get the alert. Then unplug a probe and check that its heat source turns off.
+3. Turn on **Auto Mode** on the dashboard. Heat control stays off until you do.
+
+---
+
+## 🛡️ How Heat Control Works
+
+| Device | On | Off |
+|---|---|---|
+| **Heat lamp** (Day) | 1.5°C below basking target | 1.5°C above it, and always at least 1°C under the cutoff |
+| **Heat pad** (Day, Evening) | 0.5°C below cool side target | 0.5°C above it |
+| **Heat pad** (Night) | Below night minimum | 1.5°C above it |
+| **UVB** | Day | Any other time |
+
+- **Overheat:** if the basking or cool side probe is over its limit for 1 minute, every plug turns off and **Heat Lockout** latches, even in manual override. It stays off until you clear it on the dashboard.
+- **Dead probe or offline board:** the heat source that probe controls turns off. This takes about 2 minutes for a lost connection and up to 4 for a failed probe.
+- **Manual Override** or **Auto Mode off:** you control the plugs. Only the overheat lockout still acts, and it needs working probes.
+- **Mode:** `Auto` follows the schedule; `Day` and `Night` hold that period; `Off` turns everything off, including night heat.
+
+> ⚠️ **Use a hardware backstop.** All of this needs Home Assistant, WiFi and the plugs to be working. If one fails while a heater is on, nothing here can turn it off. Run the heat lamp and heat pad through a standalone reptile thermostat with its own probe, set just above these limits.
 
 ---
 
@@ -154,8 +205,9 @@ Warm each probe with your finger one at a time to identify basking/cool side/wat
 | **Basking Spot** | 95–110°F (35–43°C) | Off |
 | **Cool Side** | 80–85°F (27–29°C) | 65–75°F (18–24°C) |
 | **Water Dish** | 75–85°F (24–29°C) | — |
-| **Alert: Too Hot** | >115°F (>46°C) → ALL OFF | — |
-| **Alert: Too Cold** | — | <65°F (<18°C) → PAD ON |
+| **Alert: Basking Too Hot** | >115°F (>46°C) → ALL LOCKED OFF | Same |
+| **Alert: Cool Side Too Hot** | >95°F (>35°C) → ALL LOCKED OFF | Same |
+| **Alert: Too Cold** | <65°F (<18°C) | <65°F (<18°C) → PAD ON |
 
 ---
 
@@ -163,12 +215,12 @@ Warm each probe with your finger one at a time to identify basking/cool side/wat
 
 | Time | Action |
 |---|---|
-| **07:00** | Heat lamp ON, both UVB lights ON, heat pad if needed |
-| **20:00** | Lamp OFF, UVB OFF, heat pad maintains temperature |
-| **22:00** | All heat OFF (heat pad safety trigger active overnight) |
+| **07:00** | Both UVB lights ON, heat lamp and heat pad hold their targets |
+| **20:00** | Lamp OFF, UVB OFF, heat pad holds the cool side target |
+| **22:00** | Heat pad only runs to hold the night minimum |
 | **07:30** | Daily morning summary notification |
 
-All times configurable from the HA dashboard without editing code.
+Schedule times and thresholds are set from the HA dashboard without editing code (the 07:30 summary time is in the automations file). They survive restarts.
 
 ---
 
@@ -176,13 +228,20 @@ All times configurable from the HA dashboard without editing code.
 
 | Event | Recipient |
 |---|---|
-| 🔥 Overheating (>115°F) | Mike + Daughter — URGENT |
-| 🥶 Too cold at night (<65°F) | Mike + Daughter |
+| 🔥 Overheating, either zone | Mike + Daughter — URGENT |
+| 🚨 Plug not turning off during lockout | Mike + Daughter — URGENT |
+| 🔒 Heat still locked out (every 30 min) | Mike only |
+| 🌡️ Probe fault | Mike only |
+| 🔌 Smart plug offline (10min) | Mike only |
+| 🌡️ Basking too cool (30min, day) | Mike + Daughter |
+| 🥶 Too cold (<65°F) | Mike + Daughter |
 | 💧 Water dish empty | Mike + Daughter |
 | ♨️ Water too hot | Mike only |
 | 📡 Sensor offline (10min) | Mike + Daughter |
 | ✅ Sensor back online | Mike only |
 | 📊 Daily morning summary | Mike only |
+
+The **Routine Notifications** switch silences only the water, back-online and summary messages. Safety alerts are always sent.
 
 ---
 

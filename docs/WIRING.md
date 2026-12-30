@@ -54,18 +54,18 @@ doesn't matter.
 
 | Wire   | Connect To |
 |--------|------------|
-| Wire 1 | GPIO2      |
+| Wire 1 | GPIO21     |
 | Wire 2 | GND        |
 
-No external resistor needed — GPIO2 is configured with the ESP32's
+No external resistor needed — GPIO21 is configured with the ESP32's
 internal pull-up enabled in firmware.
 
 ### Logic
 
-| Water Dish | Float | GPIO2 State | HA Sensor      |
-|------------|-------|-------------|----------------|
-| Has water  | UP    | LOW         | OK (off)       |
-| Empty      | DOWN  | HIGH        | Problem (on)   |
+| Water Dish | Float | GPIO21 State | HA Sensor      |
+|------------|-------|--------------|----------------|
+| Has water  | UP    | LOW          | OK (off)       |
+| Empty      | DOWN  | HIGH         | Problem (on)   |
 
 ### Mounting
 
@@ -81,16 +81,16 @@ from splashing.
 ## Board Pinout Reference
 
 ```
-                    Freenove ESP32-S3 CAM
+          Freenove ESP32-S3 CAM (not in physical pin order)
                     ┌─────────────────────┐
               3.3V ─┤ 3V3           GND   ├─ GND
                    ─┤ EN            GPIO43 ├─
         GPIO1 DATA ─┤ GPIO1         GPIO44 ├─
-   GPIO2 FLOAT SW  ─┤ GPIO2         GPIO41 ├─
+                   ─┤ GPIO2 (LED)   GPIO41 ├─
                    ─┤ GPIO42        GPIO40 ├─
-                   ─┤ GPIO21        GPIO39 ├─
+     GPIO21 FLOAT  ─┤ GPIO21        GPIO39 ├─
                    ─┤ GPIO47        GPIO38 ├─
-                   ─┤ GPIO48 (LED)  GPIO37 ├─ (camera)
+                   ─┤ GPIO48 (LED)  GPIO37 ├─ (PSRAM)
                      ... (camera pins GPIO4-18) ...
                     └─────────────────────┘
 ```
@@ -105,12 +105,18 @@ from splashing.
 | 12,13      | Camera data/PCLK      |
 | 15         | Camera external clock |
 | 16,17,18   | Camera data pins      |
-| 19,20      | USB UART (programmer) |
+| 19,20      | USB (D-/D+)           |
+| 2          | Onboard status LED    |
+| 48         | Onboard RGB LED       |
+| 35,36,37   | PSRAM                 |
+| 38,39,40   | SD card slot          |
 | 0,3,45,46  | Strapping pins        |
 
 ### Free GPIOs (available for future expansion)
 
-`GPIO21, GPIO38, GPIO39, GPIO40, GPIO41, GPIO42, GPIO43, GPIO44, GPIO47`
+`GPIO14, GPIO41, GPIO42, GPIO47`
+
+`GPIO38, GPIO39, GPIO40` are also usable if you never use the SD card slot.
 
 ---
 

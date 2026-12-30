@@ -1,0 +1,455 @@
+# ============================================================
+#  Toothless Enclosure — Home Assistant Package
+#  File: config/packages/toothless_enclosure.yaml
+#
+#  INSTALL: Add to configuration.yaml:
+#    homeassistant:
+#      packages:
+#        toothless: !include packages/toothless_enclosure.yaml
+# ============================================================
+
+# ══════════════════════════════════════════════════════════
+#  INPUT BOOLEANS — Master switches & modes
+# ══════════════════════════════════════════════════════════
+input_boolean:
+  toothless_automation_enabled:
+    name: "Toothless Automation Enabled"
+    icon: mdi:auto-fix
+
+  toothless_manual_override:
+    name: "Toothless Manual Override"
+    icon: mdi:hand-back-right
+
+  # Routine messages only (water, back online, daily summary).
+  # Safety alerts are always sent.
+  toothless_notifications_enabled:
+    name: "Toothless Routine Notifications"
+    icon: mdi:bell
+
+  # Latched by the overheat cutoff. While on, every plug is held OFF, even in
+  # manual override. A person must turn it off after checking the enclosure.
+  toothless_heat_lockout:
+    name: "Toothless Heat Lockout"
+    icon: mdi:fire-off
+
+  # Set once by the first-run automation after defaults are loaded.
+  toothless_initialized:
+    name: "Toothless Defaults Loaded"
+    icon: mdi:check
+
+# ══════════════════════════════════════════════════════════
+#  INPUT NUMBERS — Adjustable temperature thresholds
+#  All values in °C for internal logic
+#  (°F equivalents shown in comments)
+#
+#  No `initial:` here on purpose: it would overwrite your settings on
+#  every restart. script.toothless_load_defaults sets the defaults once.
+# ══════════════════════════════════════════════════════════
+input_number:
+  # Basking zone targets
+  toothless_basking_target_c:
+    name: "Basking Target Temp (°C)"
+    min: 32        # 90°F
+    max: 46        # 115°F
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-high
+
+  toothless_basking_max_c:
+    name: "Basking Max Safe Temp (°C)"
+    min: 38        # 100°F
+    max: 50        # 122°F
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-alert   # above this for 1 min = lockout
+
+  toothless_basking_min_day_c:
+    name: "Basking Min Day Temp (°C)"
+    min: 29        # 85°F
+    max: 38        # 100°F
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-low
+
+  # Cool side targets
+  toothless_cool_target_c:
+    name: "Cool Side Target Temp (°C)"
+    min: 24        # 75°F
+    max: 32        # 90°F
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer
+
+  # A runaway heat pad shows up here, not at the basking probe
+  toothless_cool_max_c:
+    name: "Cool Side Max Safe Temp (°C)"
+    min: 30        # 86°F
+    max: 42        # 108°F
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:thermometer-alert   # above this for 1 min = lockout
+
+  # Night time minimum (heat pad safety trigger)
+  toothless_night_min_c:
+    name: "Night Min Safe Temp (°C)"
+    min: 15        # 59°F
+    max: 24        # 75°F
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:weather-night
+
+  # Water dish temperature warning
+  toothless_water_max_c:
+    name: "Water Max Safe Temp (°C)"
+    min: 24        # 75°F
+    max: 38        # 100°F
+    step: 0.5
+    unit_of_measurement: "°C"
+    icon: mdi:water-thermometer
+
+# ══════════════════════════════════════════════════════════
+#  INPUT SELECT — Schedule mode
+# ══════════════════════════════════════════════════════════
+input_select:
+  toothless_mode:
+    name: "Toothless Enclosure Mode"
+    options:
+      - "Auto"
+      - "Day"
+      - "Night"
+      - "Off"
+    icon: mdi:calendar-clock
+
+# ══════════════════════════════════════════════════════════
+#  INPUT DATETIME — Configurable schedule times
+# ══════════════════════════════════════════════════════════
+input_datetime:
+  toothless_day_start:
+    name: "Toothless Day Start"
+    has_time: true
+    has_date: false
+    icon: mdi:weather-sunny
+
+  toothless_day_end:
+    name: "Toothless Day End"
+    has_time: true
+    has_date: false
+    icon: mdi:weather-sunset
+
+  toothless_lights_off:
+    name: "Toothless Lights Off"
+    has_time: true
+    has_date: false
+    icon: mdi:lightbulb-off
+
+# ══════════════════════════════════════════════════════════
+#  SCRIPTS — Notifications & first-run defaults
+# ══════════════════════════════════════════════════════════
+script:
+  # Each recipient has its own parallel branch, so one broken notify
+  # service cannot stop the other person from being told.
+  toothless_notify:
+    alias: "Toothless — Notify"
+    mode: parallel
+    max: 20
+    fields:
+      title:
+        description: "Message title"
+      message:
+        description: "Message for Mike"
+      daughter_title:
+        description: "Title for daughter (defaults to title)"
+      daughter_message:
+        description: "Message for daughter (omit to notify Mike only)"
+      critical:
+        description: "Also show in Home Assistant itself"
+    sequence:
+      - parallel:
+          - sequence:
+              - condition: template
+                value_template: "{{ critical | default(false) }}"
+              - action: persistent_notification.create
+                data:
+                  title: "{{ title }}"
+                  message: "{{ message }}"
+          - sequence:
+              - action: !secret notify_mike
+                data:
+                  title: "{{ title }}"
+                  message: "{{ message }}"
+          - sequence:
+              - condition: template
+                value_template: "{{ daughter_message is defined }}"
+              - action: !secret notify_daughter
+                data:
+                  title: "{{ daughter_title | default(title) }}"
+                  message: "{{ daughter_message }}"
+
+  toothless_load_defaults:
+    alias: "Toothless — Load Default Settings"
+    icon: mdi:restore
+    sequence:
+      - repeat:
+          for_each:
+            - { id: toothless_basking_target_c, value: 38 }     # 100°F
+            - { id: toothless_basking_max_c, value: 46 }        # 115°F
+            - { id: toothless_basking_min_day_c, value: 35 }    # 95°F
+            - { id: toothless_cool_target_c, value: 28 }        # 82°F
+            - { id: toothless_cool_max_c, value: 35 }           # 95°F
+            - { id: toothless_night_min_c, value: 18 }          # 65°F
+            - { id: toothless_water_max_c, value: 32 }          # 90°F
+          sequence:
+            - action: input_number.set_value
+              target:
+                entity_id: "input_number.{{ repeat.item.id }}"
+              data:
+                value: "{{ repeat.item.value }}"
+      - repeat:
+          for_each:
+            - { id: toothless_day_start, time: "07:00:00" }
+            - { id: toothless_day_end, time: "20:00:00" }
+            - { id: toothless_lights_off, time: "22:00:00" }
+          sequence:
+            - action: input_datetime.set_datetime
+              target:
+                entity_id: "input_datetime.{{ repeat.item.id }}"
+              data:
+                time: "{{ repeat.item.time }}"
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.toothless_mode
+        data:
+          option: "Auto"
+      - action: input_boolean.turn_on
+        target:
+          entity_id:
+            - input_boolean.toothless_notifications_enabled
+            - input_boolean.toothless_initialized
+
+# ══════════════════════════════════════════════════════════
+#  TEMPLATE SENSORS — Computed states & status text
+# ══════════════════════════════════════════════════════════
+template:
+  - sensor:
+      # Current schedule period
+      - name: "Toothless Schedule Period"
+        unique_id: toothless_schedule_period
+        icon: mdi:calendar-clock
+        state: >
+          {% set now = now() %}
+          {% set h = now.hour + now.minute / 60 %}
+          {% set day_start = states('input_datetime.toothless_day_start')[0:5].split(':') %}
+          {% set day_end = states('input_datetime.toothless_day_end')[0:5].split(':') %}
+          {% set lights_off = states('input_datetime.toothless_lights_off')[0:5].split(':') %}
+          {% set ds = day_start[0]|int + day_start[1]|int / 60 %}
+          {% set de = day_end[0]|int + day_end[1]|int / 60 %}
+          {% set lo = lights_off[0]|int + lights_off[1]|int / 60 %}
+          {% if states('input_select.toothless_mode') != 'Auto' %}
+            {{ states('input_select.toothless_mode') }}
+          {% elif h >= ds and h < de %}
+            Day
+          {% elif h >= de and h < lo %}
+            Evening
+          {% else %}
+            Night
+          {% endif %}
+
+      # °F copies for alerts and gauges. No device_class: with it, Home
+      # Assistant would convert these back to °C on a metric system.
+      # The name says "F", not "°F", because "°F" becomes "degf" in the ID.
+      - name: "Toothless Basking Temp F Display"
+        unique_id: toothless_basking_f_display
+        unit_of_measurement: "°F"
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.toothless_basking_temperature')) }}"
+        state: "{{ (states('sensor.toothless_basking_temperature') | float * 9/5 + 32) | round(1) }}"
+
+      - name: "Toothless Cool Side Temp F Display"
+        unique_id: toothless_cool_f_display
+        unit_of_measurement: "°F"
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.toothless_cool_side_temperature')) }}"
+        state: "{{ (states('sensor.toothless_cool_side_temperature') | float * 9/5 + 32) | round(1) }}"
+
+      - name: "Toothless Water Temp F Display"
+        unique_id: toothless_water_f_display
+        unit_of_measurement: "°F"
+        state_class: measurement
+        availability: "{{ is_number(states('sensor.toothless_water_temperature')) }}"
+        state: "{{ (states('sensor.toothless_water_temperature') | float * 9/5 + 32) | round(1) }}"
+
+      # Overall enclosure health status, worst problem first
+      - name: "Toothless Enclosure Status"
+        unique_id: toothless_enclosure_status
+        icon: >
+          {% set s = this.state | default('') %}
+          {% if s == 'OK' %}mdi:check-circle
+          {% elif s.startswith('Warning') %}mdi:alert
+          {% else %}mdi:alert-circle{% endif %}
+        state: >
+          {% if is_state('binary_sensor.toothless_heat_stuck_on', 'on') %}
+            Critical — Plug Not Turning Off!
+          {% elif is_state('binary_sensor.toothless_overheating', 'on') %}
+            Critical — Overheating!
+          {% elif is_state('input_boolean.toothless_heat_lockout', 'on') %}
+            Critical — Heat Locked Out
+          {% elif is_state('binary_sensor.toothless_too_cold', 'on') %}
+            Critical — Too Cold!
+          {% elif not is_state('binary_sensor.toothless_monitor_status', 'on') %}
+            Critical — Monitor Offline
+          {% elif not is_state('binary_sensor.toothless_basking_probe_fault', 'off') %}
+            Critical — Basking Probe Fault
+          {% elif not is_state('binary_sensor.toothless_cool_side_probe_fault', 'off') %}
+            Critical — Cool Side Probe Fault
+          {% elif is_state('binary_sensor.toothless_plug_offline', 'on') %}
+            Warning — Plug Offline
+          {% elif is_state('input_boolean.toothless_automation_enabled', 'off')
+                or is_state('input_boolean.toothless_manual_override', 'on') %}
+            Warning — Heat Control Paused
+          {% elif is_state('sensor.toothless_schedule_period', 'Off') %}
+            Warning — Mode Is Off
+          {% elif is_state('binary_sensor.toothless_basking_too_cool', 'on') %}
+            Warning — Basking Too Cool
+          {% elif is_state('binary_sensor.toothless_water_dish_empty', 'on') %}
+            Warning — Water Dish Empty
+          {% elif not is_state('binary_sensor.toothless_water_probe_fault', 'off') %}
+            Warning — Water Probe Fault
+          {% else %}
+            OK
+          {% endif %}
+
+  # ── Faults & alarms ─────────────────────────────────────
+  # A reading outside 0–70°C counts as no reading.
+  - binary_sensor:
+      - name: "Toothless Basking Probe Fault"
+        unique_id: toothless_basking_probe_fault
+        device_class: problem
+        delay_on: { minutes: 2 }   # ride out short WiFi drops
+        state: >
+          {% set t = states('sensor.toothless_basking_temperature') | float(none) %}
+          {{ t is none or not 0 < t <= 70 }}
+
+      - name: "Toothless Cool Side Probe Fault"
+        unique_id: toothless_cool_side_probe_fault
+        device_class: problem
+        delay_on: { minutes: 2 }
+        state: >
+          {% set t = states('sensor.toothless_cool_side_temperature') | float(none) %}
+          {{ t is none or not 0 < t <= 70 }}
+
+      - name: "Toothless Water Probe Fault"
+        unique_id: toothless_water_probe_fault
+        device_class: problem
+        delay_on: { minutes: 2 }
+        state: >
+          {% set t = states('sensor.toothless_water_temperature') | float(none) %}
+          {{ t is none or not 0 < t <= 70 }}
+
+      - name: "Toothless Overheating"
+        unique_id: toothless_overheating
+        device_class: heat
+        delay_on: { minutes: 1 }
+        state: >
+          {{ states('sensor.toothless_basking_temperature') | float(0) >
+               states('input_number.toothless_basking_max_c') | float(46)
+             or states('sensor.toothless_cool_side_temperature') | float(0) >
+               states('input_number.toothless_cool_max_c') | float(35) }}
+
+      # Active in every period, so a cold spell that starts before
+      # nightfall is not missed. Clears 1°C above the limit.
+      - name: "Toothless Too Cold"
+        unique_id: toothless_too_cold
+        device_class: cold
+        delay_on: { minutes: 2 }
+        state: >
+          {% set t = states('sensor.toothless_cool_side_temperature') | float(none) %}
+          {% set low = states('input_number.toothless_night_min_c') | float(18) %}
+          {% set clear = low + (1 if this.state == 'on' else 0) %}
+          {{ t is not none and 0 < t < clear }}
+
+      # 30 minutes gives the lamp time to warm up in the morning
+      - name: "Toothless Basking Too Cool"
+        unique_id: toothless_basking_too_cool
+        device_class: cold
+        delay_on: { minutes: 30 }
+        state: >
+          {% set t = states('sensor.toothless_basking_temperature') | float(none) %}
+          {{ is_state('sensor.toothless_schedule_period', 'Day')
+             and is_state('input_boolean.toothless_heat_lockout', 'off')
+             and t is not none
+             and 0 < t < states('input_number.toothless_basking_min_day_c') | float(35) }}
+
+      - name: "Toothless Heat Stuck On"
+        unique_id: toothless_heat_stuck_on
+        device_class: problem
+        delay_on: { minutes: 1 }
+        state: >
+          {{ is_state('input_boolean.toothless_heat_lockout', 'on') and
+             ['switch.plug_01', 'switch.plug_02', 'switch.plug_03', 'switch.plug_04']
+             | reject('is_state', 'off') | list | count > 0 }}
+
+      - name: "Toothless Plug Offline"
+        unique_id: toothless_plug_offline
+        device_class: problem
+        delay_on: { minutes: 10 }
+        state: >
+          {{ ['switch.plug_01', 'switch.plug_02', 'switch.plug_03', 'switch.plug_04']
+             | reject('has_value') | list | count > 0 }}
+
+  # ── Heat demand (what each plug SHOULD be doing) ────────
+  # The climate-control automation makes the plugs match these. Anything
+  # other than "on", including unknown, means the plug is turned off.
+  #   below the band → on | above it → off | inside it → keep as is
+  #   no reading → keep as is until the probe fault trips, then off
+  - binary_sensor:
+      # Basking target ±1.5°C, always at least 1°C under the cutoff
+      - name: "Toothless Lamp Demand"
+        unique_id: toothless_lamp_demand
+        icon: mdi:lightbulb
+        state: >
+          {% set t = states('sensor.toothless_basking_temperature') | float(none) %}
+          {% set target = states('input_number.toothless_basking_target_c') | float(38) %}
+          {% set limit = states('input_number.toothless_basking_max_c') | float(46) - 1 %}
+          {% set high = [target + 1.5, limit] | min %}
+          {% set low = high - 3 %}
+          {% set lamp_on = is_state('switch.plug_01', 'on') %}
+          {% if not is_state('input_boolean.toothless_heat_lockout', 'off')
+                or not is_state('sensor.toothless_schedule_period', 'Day')
+                or not is_state('binary_sensor.toothless_basking_probe_fault', 'off') %}
+            false
+          {% elif t is none or not 0 < t <= 70 %}
+            {{ lamp_on }}
+          {% else %}
+            {{ t < low or (t < high and lamp_on) }}
+          {% endif %}
+
+      # Day/Evening: cool side target ±0.5°C
+      # Night: on below the night minimum, off 1.5°C above it
+      - name: "Toothless Heat Pad Demand"
+        unique_id: toothless_heat_pad_demand
+        icon: mdi:heating-coil
+        state: >
+          {% set t = states('sensor.toothless_cool_side_temperature') | float(none) %}
+          {% set period = states('sensor.toothless_schedule_period') %}
+          {% set target = states('input_number.toothless_cool_target_c') | float(28) %}
+          {% set night_min = states('input_number.toothless_night_min_c') | float(18) %}
+          {% set limit = states('input_number.toothless_cool_max_c') | float(35) - 1 %}
+          {% set low = night_min if period == 'Night' else target - 0.5 %}
+          {% set high = [night_min + 1.5 if period == 'Night' else target + 0.5, limit] | min %}
+          {% set pad_on = is_state('switch.plug_02', 'on') %}
+          {% if not is_state('input_boolean.toothless_heat_lockout', 'off')
+                or period not in ['Day', 'Evening', 'Night']
+                or not is_state('binary_sensor.toothless_cool_side_probe_fault', 'off') %}
+            false
+          {% elif t is none or not 0 < t <= 70 %}
+            {{ pad_on }}
+          {% else %}
+            {{ t < high and (t < low or pad_on) }}
+          {% endif %}
+
+      - name: "Toothless UVB Demand"
+        unique_id: toothless_uvb_demand
+        icon: mdi:white-balance-sunny
+        state: >
+          {{ is_state('input_boolean.toothless_heat_lockout', 'off')
+             and is_state('sensor.toothless_schedule_period', 'Day') }}
