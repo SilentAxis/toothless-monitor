@@ -85,6 +85,9 @@ toothless-monitor/
 ├── docs/
 │   ├── WIRING.md                     # Detailed wiring guide
 │   └── TEMPERATURE_REFERENCE.md      # Bearded dragon care temps
+├── tests/
+│   └── simulate.py                   # Safety logic simulation
+├── .github/workflows/checks.yml      # Runs the checks on every push
 ├── secrets.yaml.example              # Template for secrets
 └── README.md
 ```
@@ -242,6 +245,24 @@ Schedule times and thresholds are set from the HA dashboard without editing code
 | 📊 Daily morning summary | Mike only |
 
 The **Routine Notifications** switch silences only the water, back-online and summary messages. Safety alerts are always sent.
+
+---
+
+## 🧪 Automatic Checks
+
+Every push runs two checks on GitHub:
+
+- **Safety simulation** runs the real package and automations in Home Assistant with fake probes and plugs: overheating, dead probes, stuck plugs, cold nights and more.
+- **Firmware build** compiles the ESPHome config.
+
+To run the simulation yourself (Python 3.14, about a minute):
+
+```bash
+pip install -r tests/requirements.txt
+python tests/simulate.py
+```
+
+These don't replace the hands-on tests in Step 6: they can't see wiring, probe placement or whether a plug really switches.
 
 ---
 

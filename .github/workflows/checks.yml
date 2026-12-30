@@ -1,0 +1,49 @@
+name: Checks
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  safety:
+    name: Safety simulation
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
+      - run: pip install -r tests/requirements.txt
+      - run: python tests/simulate.py
+
+  firmware:
+    name: Firmware build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install esphome==2026.12.3
+      # Throwaway values: this build is never flashed
+      - name: Create placeholder secrets
+        run: |
+          cat > esphome/secrets.yaml <<EOF
+          toothless_api_key: "$(openssl rand -base64 32)"
+          toothless_ota_password: "placeholder"
+          toothless_ap_password: "placeholder"
+          wifi_ssid: "placeholder"
+          wifi_password: "placeholder"
+          EOF
+      - run: esphome compile esphome/toothless-monitor.yaml
