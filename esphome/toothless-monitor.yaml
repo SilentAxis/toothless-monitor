@@ -56,7 +56,7 @@ psram:
 
 # ── Logging ───────────────────────────────────────────────
 logger:
-  level: INFO
+  level: DEBUG   # INFO hides the probe addresses needed at first boot
 
 # ── Home Assistant API ────────────────────────────────────
 api:
@@ -106,8 +106,8 @@ one_wire:
 #
 #  IMPORTANT — First Boot Procedure:
 #  1. Flash firmware
-#  2. Check ESPHome logs for lines like:
-#       "Found 1-Wire device: address=0xXXXXXXXXXXXXXXXX"
+#  2. Check ESPHome logs, under "Found devices:", for lines like:
+#       "0xXXXXXXXXXXXXXX28 (DS18B20)"
 #  3. Note each address — physically warm each probe with
 #     your fingers one at a time to identify which is which
 #  4. Replace the index: values below with address: 0xXXXX

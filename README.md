@@ -33,6 +33,8 @@ A fully automated bearded dragon enclosure monitoring and control system built w
 | **Pull-up Resistor** | 4.7kΩ (from resistor kit) | ~$0 |
 | **Total** | | **~$51** |
 
+The case and hub board need a few more small parts; see the [build guide](docs/BUILD_GUIDE.md#1-parts-and-tools).
+
 ### Why This Hardware?
 
 - **Freenove ESP32-S3 CAM** — Built-in OV2640 camera + enough free GPIO for all sensors on one board. USB-C programmer built in, no FTDI adapter needed.
@@ -83,8 +85,11 @@ toothless-monitor/
 │   └── dashboards/
 │       └── toothless_dashboard.yaml  # Lovelace UI
 ├── docs/
+│   ├── BUILD_GUIDE.md                # Step-by-step build: print, solder, wire, test
 │   ├── WIRING.md                     # Detailed wiring guide
-│   └── TEMPERATURE_REFERENCE.md      # Bearded dragon care temps
+│   ├── TEMPERATURE_REFERENCE.md      # Bearded dragon care temps
+│   ├── images/                       # Diagrams for the build guide
+│   └── stl/                          # Printable case
 ├── tests/
 │   └── simulate.py                   # Safety logic simulation
 ├── .github/workflows/checks.yml      # Runs the checks on every push
@@ -95,6 +100,8 @@ toothless-monitor/
 ---
 
 ## 🚀 Installation
+
+> **Building it from scratch?** Follow the **[step-by-step build guide](docs/BUILD_GUIDE.md)**: printing the case, soldering, wiring, testing and mounting. It sends you back here for the software steps.
 
 ### Prerequisites
 - Home Assistant 2024.10 or later, using **metric units** (the thresholds are in °C)
@@ -169,7 +176,8 @@ Merge these into any `homeassistant:` or `lovelace:` section you already have, t
 
 After first boot, check ESPHome logs for the 1-Wire device addresses:
 ```
-Found 1-Wire device: address=0x28XXXXXXXXXXXX
+Found devices:
+  0xXXXXXXXXXXXXXX28 (DS18B20)
 ```
 Warm each probe with your finger one at a time to identify basking/cool side/water. Then update `toothless-monitor.yaml` to use `address:` instead of `index:`.
 
@@ -268,7 +276,18 @@ These don't replace the hands-on tests in Step 6: they can't see wiring, probe p
 
 ## 🖨️ 3D Printing
 
-PETG probe holders for the enclosure are planned — designed for the Neptune 4 Max. STL files will be added to `docs/stl/` once finalized.
+The case holds the ESP32-S3 CAM and a small wiring board, and sticks to the outside of the glass. Print it in PETG without supports; settings are in the [build guide](docs/BUILD_GUIDE.md#2-print-the-case).
+
+| File | Copies |
+|---|---|
+| [`tray.stl`](docs/stl/tray.stl) | 1 |
+| [`cover.stl`](docs/stl/cover.stl) | 1 |
+| [`clip.stl`](docs/stl/clip.stl) | 3 |
+| [`toothless-case.3mf`](docs/stl/toothless-case.3mf) | All of the above, laid out for the Neptune 4 Max |
+
+> ⚠️ This version hasn't been test-printed. Measure your board first.
+
+PETG probe holders are still planned.
 
 ---
 

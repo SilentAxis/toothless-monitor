@@ -1,5 +1,9 @@
 # Wiring Guide — Toothless Enclosure Monitor
 
+This is the electrical reference. To build it, follow the [build guide](BUILD_GUIDE.md), which has the hub board, soldering steps and pin positions.
+
+![Whole circuit from the back](images/wiring-overview.svg)
+
 ## Components
 
 - Freenove ESP32-S3 CAM Board
@@ -123,9 +127,9 @@ from splashing.
 ## Power
 
 The ESP32-S3 CAM draws up to ~500mA during WiFi transmission + camera.
-Use a **dedicated 5V/1A USB-C wall adapter** — do not power from a
+Use a **dedicated 5V USB-C wall adapter, 2A recommended (1A minimum)** — do not power from a
 USB hub or shared port. Underpowering causes random reboots.
 
-Mount the board **outside** the enclosure in a small project box.
-Route sensor wires through a small hole in the enclosure wall.
+Mount the board **outside** the enclosure in the [printed case](BUILD_GUIDE.md#2-print-the-case).
+Route sensor wires through a lid gap or a small hole in the enclosure wall.
 Use PETG or ABS for any 3D printed mounts near the warm side.
